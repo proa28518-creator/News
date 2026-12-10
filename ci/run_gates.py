@@ -22,8 +22,45 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from decimal import Decimal, InvalidOperation
 
 from PIL import Image, ImageDraw
+
+
+def validate_word_timing(path, duration_seconds):
+    """Validate the non-caption timing metadata shape and clip-relative order."""
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, list):
+        raise ValueError("word timing JSON must be an array of {w,s,e} objects")
+    previous_start = -1.0
+    previous_end = -1.0
+    for idx, row in enumerate(data):
+        if not isinstance(row, dict) or not {"w", "s", "e"}.issubset(row):
+            raise ValueError(f"word timing row {idx} must contain w, s, and e")
+        if not isinstance(row["w"], str) or not row["w"].strip():
+            raise ValueError(f"word timing row {idx}: w must be a non-empty string")
+        try:
+            start, end = float(Decimal(str(row["s"]))), float(Decimal(str(row["e"])))
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValueError(f"word timing row {idx}: s and e must be finite numbers")
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError(f"word timing row {idx}: s and e must be finite numbers")
+        if start < 0 or end <= start or end > duration_seconds + 1e-6:
+            raise ValueError(f"word timing row {idx}: invalid interval [{start}, {end}] for {duration_seconds}s clip")
+        if start < previous_start or start < previous_end:
+            raise ValueError(f"word timing row {idx}: timings must be ordered and non-overlapping")
+        previous_start, previous_end = start, end
+    return {"status": "PASS", "word_count": len(data), "duration_seconds": round(duration_seconds, 3)}
+
+
+def mp4_has_audio(path):
+    """Return whether ffprobe reports at least one audio stream."""
+    res = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    return bool(res.stdout.strip())
 
 
 def parse_frames(spec):
@@ -77,6 +114,7 @@ def main():
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--lead-in-dir", default="", help="Optional previous approved section frames dir (prepends last 24f)")
     ap.add_argument("--audio", default="", help="Optional audio file (WAV/MP3) to mux")
+    ap.add_argument("--word-timing", default="", help="Optional [{w,s,e}] timing JSON for validation/report metadata only; never burns captions")
     ap.add_argument("--words", default=os.environ.get("CAPTION_WORDS", ""), help="Optional words.json to burn Rick-style Arabic/English captions")
     ap.add_argument("--srt", default=os.environ.get("CAPTION_SRT", ""), help="Optional .srt file to burn Rick-style Arabic/English captions")
     ap.add_argument("--t-offset", type=float, default=float(os.environ.get("CAPTION_T_OFFSET", "0")), help="Section start offset in seconds on VO")
@@ -88,6 +126,11 @@ def main():
     frames_dir = pathlib.Path(a.frames_dir).resolve()
     out_dir = pathlib.Path(a.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    if a.audio and (not os.path.isfile(a.audio) or os.path.getsize(a.audio) == 0):
+        ap.error(f"requested audio file is missing or empty: {a.audio}")
+    if a.word_timing and (not os.path.isfile(a.word_timing) or os.path.getsize(a.word_timing) == 0):
+        ap.error(f"requested word timing file is missing or empty: {a.word_timing}")
 
     expected = parse_frames(a.frames)
     report = {
@@ -103,6 +146,21 @@ def main():
         "gates": {},
         "overall_status": "PASS",
     }
+
+    if a.word_timing:
+        try:
+            report["word_timing"] = {
+                "file": os.path.basename(a.word_timing),
+                **validate_word_timing(a.word_timing, len(expected) / a.fps),
+            }
+        except (ValueError, json.JSONDecodeError, OSError) as exc:
+            report["word_timing"] = {"file": os.path.basename(a.word_timing), "status": "FAIL", "error": str(exc)}
+            report["overall_status"] = "FAIL"
+        report["gates"]["word_timing"] = {
+            "status": report["word_timing"]["status"],
+            "word_count": report["word_timing"].get("word_count"),
+            "error": report["word_timing"].get("error"),
+        }
 
     valid_paths = []
     res0 = None
@@ -158,7 +216,7 @@ def main():
             safe_last = all_seq[-1].replace("\\", "/").replace("'", "'\\''")
             fh.write(f"file '{safe_last}'\n")
 
-        silent_mp4 = out_dir / f"_{a.name}_silent.mp4" if (a.audio and os.path.isfile(a.audio)) else mp4_path
+        silent_mp4 = out_dir / f"_{a.name}_silent.mp4" if a.audio else mp4_path
         cmd = [
             "ffmpeg", "-v", "error", "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_txt),
@@ -179,6 +237,20 @@ def main():
             silent_mp4.unlink(missing_ok=True)
         concat_txt.unlink(missing_ok=True)
         report["video_file"] = mp4_path.name
+
+        if a.audio:
+            try:
+                audio_ok = mp4_has_audio(mp4_path)
+                report["gates"]["audio_mux"] = {
+                    "status": "PASS" if audio_ok else "FAIL",
+                    "source_file": os.path.basename(a.audio),
+                    "audio_stream_present": audio_ok,
+                }
+            except (subprocess.CalledProcessError, OSError) as exc:
+                report["gates"]["audio_mux"] = {"status": "FAIL", "source_file": os.path.basename(a.audio), "error": str(exc)}
+                audio_ok = False
+            if not audio_ok:
+                report["overall_status"] = "FAIL"
 
         # Gate: Freeze detection (SKILL.md Rule 18)
         fz = subprocess.run(
@@ -274,6 +346,11 @@ def main():
     fc = report["gates"]["frames_complete"]
     md.append(f"| Frame Completeness | **{fc['status']}** | `{fc['present']}/{fc['expected']}` present" +
               (f" (missing: `{fc['missing_sample']}`)" if fc["missing_sample"] else "") + " |")
+    for gate_name, label in (("audio_mux", "Audio Mux"), ("word_timing", "Word Timing Metadata")):
+        if gate_name in report["gates"]:
+            gate = report["gates"][gate_name]
+            details = gate.get("error", f"words={gate.get('word_count', 'N/A')}; audio stream={gate.get('audio_stream_present', 'N/A')}")
+            md.append(f"| {label} | **{gate['status']}** | {details} |")
     if "freeze_detect" in report["gates"]:
         fz_g = report["gates"]["freeze_detect"]
         md.append(f"| Freeze Detect (`>=0.2s`) | **{fz_g['status']}** | `{fz_g['freeze_count']}` freezes `{fz_g['freeze_starts_s']}` |")
