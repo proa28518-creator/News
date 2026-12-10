@@ -1,4 +1,4 @@
-name: Render Short Section (20x Parallel Farm)
+name: Render Short Section (20x Parallel)
 
 on:
   workflow_dispatch:
@@ -75,6 +75,16 @@ on:
         description: "GitHub Actions runner label (ubuntu-latest for 20x CPU farm, or custom GPU runner label)"
         required: false
         default: "ubuntu-latest"
+        type: string
+      audio_path:
+        description: "Optional repository path to review VO/audio to mux into the MP4"
+        required: false
+        default: ""
+        type: string
+      word_timing_path:
+        description: "Optional repository path to [{w,s,e}] word timing JSON for validation/report metadata only (no captions)"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -325,12 +335,18 @@ jobs:
           if [[ "${{ inputs.strict_gates }}" == "true" ]]; then
             STRICT_FLAG="--strict-gates"
           fi
-          "$BLENDER_PY" ci/run_gates.py \
+          set -- \
             --frames-dir merged_frames \
             --frames "${{ needs.prepare.outputs.all_frames }}" \
             --out-dir review_out \
-            --name "${{ inputs.clip_name }}" \
-            $STRICT_FLAG
+            --name "${{ inputs.clip_name }}"
+          [[ -n "$STRICT_FLAG" ]] && set -- "$@" "$STRICT_FLAG"
+          [[ -n "$AUDIO_PATH" ]] && set -- "$@" --audio "$AUDIO_PATH"
+          [[ -n "$WORD_TIMING_PATH" ]] && set -- "$@" --word-timing "$WORD_TIMING_PATH"
+          "$BLENDER_PY" ci/run_gates.py "$@"
+        env:
+          AUDIO_PATH: ${{ inputs.audio_path }}
+          WORD_TIMING_PATH: ${{ inputs.word_timing_path }}
 
       - name: Upload lightweight Review Bundle (MP4 + Contact Sheet + Muse JSON Report)
         if: always()
