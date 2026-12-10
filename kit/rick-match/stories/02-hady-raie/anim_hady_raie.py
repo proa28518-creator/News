@@ -69,30 +69,30 @@ SHOT_TIMES = [
 # expressed relative to the moving car unless a shot explicitly targets the fixed tree.
 # (camera offset, target offset, lens, target_tree, overhead)
 CAM = [
-	 ((-2.8,7.0,3.0),(0,0.0,0.8),32,False,False),       # 1 front tracking, full car and road
-	 ((-4.8,-7.0,5.0),(0,3.5,0.8),32,False,False),      # 2 road reveal
+	 ((-3.5,7.6,3.5),(0,0.1,0.9),30,False,False),       # 1 front tracking, full car and road
+	 ((-5.8,-8.2,5.7),(0,3.5,0.8),30,False,False),      # 2 road reveal
 	 ((-0.8,3.8,2.0),(2.7,15.8,3.2),44,True,False),     # 3 driver-facing tree reveal
-	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 4 side three-quarter face, safe margin
+	 ((-3.0,2.0,2.10),(-.43,.05,1.72),48,False,False),   # 4 side three-quarter face, safe margin
 	 ((-4.0,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 5 hands and steering wheel
-	 ((-4.0,2.8,2.35),(-.43,.0,1.83),44,False,False),   # 6 eyes, not extreme crop
+	 ((-2.8,1.9,2.20),(-.43,.04,1.75),50,False,False),   # 6 eyes, not extreme crop
 	 ((-2.8,4.8,2.75),(2.7,15.8,3.1),42,True,False),    # 7 shoulder/tree relation
 	 ((-1.4,7.0,2.1),(2.7,15.8,3.1),38,True,False),    # 8 tree grows ahead
-	 ((-5.0,2.5,2.5),(-.43,.0,1.75),40,False,False),    # 9 driver profile, clear of body
+	 ((-3.5,2.0,2.35),(-.43,.05,1.68),46,False,False),    # 9 driver profile, clear of body
 	 ((-4.0,2.8,2.3),(-.43,.25,1.35),42,False,False),   # 10 eyes-to-wheel insert
 	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 11 readable steering wheel
 	 ((0,-2.0,11.5),(0,3.5,0),36,False,True),           # 12 overhead relation
 	 ((-1.8,5.8,2.6),(2.7,15.8,3.0),46,True,False),     # 13 fixation / threat
 	 ((-3.2,5.5,2.9),(-.47,.36,1.10),42,False,False),   # 14 shoulder-to-hands
 	 ((0,-2.0,10.5),(0,3.5,0),40,False,True),           # 15 path bends away
-	 ((-5.0,-8.0,5.3),(0,3.5,0.8),32,False,False),      # 16 exception wide
+	 ((-6.2,-9.0,6.0),(0,3.5,0.8),30,False,False),      # 16 exception wide
 	 ((-1.6,6.8,2.1),(2.7,15.8,3.0),40,True,False),     # 17 danger returns
 	 ((-4.1,2.8,2.35),(-.43,.20,1.55),42,False,False),  # 18 eye + hand composition
-	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 19 calm face
-	 ((-4.2,2.6,2.25),(-.43,.0,1.75),40,False,False),   # 20 eyes leave tree
+	 ((-3.0,2.0,2.10),(-.43,.05,1.72),48,False,False),   # 19 calm face
+	 ((-3.0,2.0,2.10),(-.43,.05,1.68),48,False,False),   # 20 eyes leave tree
 	 ((-0.8,5.2,2.0),(0,12,.8),38,False,False),         # 21 road POV open lane
 	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 22 relaxed hands
-	 ((-5.0,-7.5,5.8),(0,3.5,.8),32,False,False),       # 23 wide safe path
-	 ((-3.0,7.0,3.2),(0,0.0,.8),32,False,False),         # 24 opening echo into clear road
+	 ((-6.0,-8.7,6.2),(0,3.5,.8),30,False,False),       # 23 wide safe path
+	 ((-3.6,7.8,3.7),(0,0.1,.9),30,False,False),         # 24 opening echo into clear road
 ]
 
 random.seed(240954)
@@ -179,8 +179,28 @@ for _name, _value in (("sun_elevation", math.radians(38)), ("sun_rotation", math
 bg=world.node_tree.nodes.new("ShaderNodeBackground"); bg.inputs["Strength"].default_value=0.85
 clamp=world.node_tree.nodes.new("ShaderNodeVectorMath"); clamp.operation="MINIMUM"
 clamp.inputs[1].default_value=(3.0,3.0,3.0); world.node_tree.links.new(sky.outputs["Color"],clamp.inputs[0]); world.node_tree.links.new(clamp.outputs[0],bg.inputs["Color"])
-camera_bg=world.node_tree.nodes.new("ShaderNodeBackground"); camera_bg.inputs["Strength"].default_value=1.05
-world.node_tree.links.new(sky.outputs["Color"],camera_bg.inputs["Color"])
+# Camera-only sky: a warm pale horizon, cooler upper atmosphere, and broad procedural cloud variation.
+# The existing Nishita branch remains the lighting source (clamped above) and keeps the same one-shadow rig.
+_texcoord=world.node_tree.nodes.new("ShaderNodeTexCoord")
+_sep=world.node_tree.nodes.new("ShaderNodeSeparateXYZ")
+world.node_tree.links.new(_texcoord.outputs["Generated"],_sep.inputs[0])
+_grad=world.node_tree.nodes.new("ShaderNodeValToRGB")
+_grad.color_ramp.elements[0].position=0.0; _grad.color_ramp.elements[0].color=(0.66,0.80,0.70,1)
+_grad.color_ramp.elements[1].position=1.0; _grad.color_ramp.elements[1].color=(0.25,0.54,0.70,1)
+_e=_grad.color_ramp.elements.new(0.24); _e.color=(0.91,0.87,0.71,1)
+_e=_grad.color_ramp.elements.new(0.52); _e.color=(0.58,0.77,0.81,1)
+world.node_tree.links.new(_sep.outputs["Z"],_grad.inputs["Fac"])
+_cloud=world.node_tree.nodes.new("ShaderNodeTexNoise"); _cloud.inputs["Scale"].default_value=5.0
+_cloud.inputs["Detail"].default_value=3.0; _cloud.inputs["Roughness"].default_value=0.68
+world.node_tree.links.new(_texcoord.outputs["Generated"],_cloud.inputs["Vector"])
+_cloudr=world.node_tree.nodes.new("ShaderNodeValToRGB")
+_cloudr.color_ramp.elements[0].position=0.40; _cloudr.color_ramp.elements[0].color=(0.72,0.78,0.79,1)
+_cloudr.color_ramp.elements[1].position=0.68; _cloudr.color_ramp.elements[1].color=(1.0,1.0,1.0,1)
+world.node_tree.links.new(_cloud.outputs["Fac"],_cloudr.inputs["Fac"])
+_sky_mix=world.node_tree.nodes.new("ShaderNodeMixRGB"); _sky_mix.blend_type="MULTIPLY"; _sky_mix.inputs[0].default_value=0.24
+world.node_tree.links.new(_grad.outputs["Color"],_sky_mix.inputs[1]); world.node_tree.links.new(_cloudr.outputs["Color"],_sky_mix.inputs[2])
+camera_bg=world.node_tree.nodes.new("ShaderNodeBackground"); camera_bg.inputs["Strength"].default_value=0.85
+world.node_tree.links.new(_sky_mix.outputs["Color"],camera_bg.inputs["Color"])
 light_path=world.node_tree.nodes.new("ShaderNodeLightPath"); world_mix=world.node_tree.nodes.new("ShaderNodeMixShader")
 world.node_tree.links.new(light_path.outputs["Is Camera Ray"],world_mix.inputs[0]); world.node_tree.links.new(bg.outputs[0],world_mix.inputs[1]); world.node_tree.links.new(camera_bg.outputs[0],world_mix.inputs[2])
 out=world.node_tree.nodes.new("ShaderNodeOutputWorld"); world.node_tree.links.new(world_mix.outputs[0],out.inputs["Surface"])
@@ -190,63 +210,125 @@ S.bounce_fill(sun,frac=0.4,color="#fff4e4"); key_empty=S.key_from_sun(sun)
 sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - Medium High Contrast"; sc.view_settings.exposure=0.0
 
 # Road centered on x=0, stretching beyond all shot viewpoints.
-roadmat=mat("warm graphite road",(0.085,0.12,0.16),0.92)
-grassmat=mat("fresh spring roadside",(0.23,0.48,0.21),0.9)
-markmat=mat("sunlit ivory lane paint",(0.94,0.82,0.47),0.78)
-hillmat=mat("distant teal hills",(0.20,0.40,0.47),0.95)
+roadmat=mat("warm graphite road",(0.105,0.145,0.17),0.94)
+grassmat=mat("fresh spring roadside",(0.23,0.48,0.21),0.96)
+markmat=mat("sunlit ivory lane paint",(0.94,0.82,0.47),0.82)
+hillmat=mat("distant teal hills",(0.20,0.40,0.47),0.98)
+def procedural_surface(material, scale, bump_strength, bump_distance):
+    """Deterministic, asset-free, subtle surface breakup; no emission or lighting changes."""
+    nt=material.node_tree; bs=nt.nodes.get("Principled BSDF")
+    tex=nt.nodes.new("ShaderNodeTexNoise"); tex.inputs["Scale"].default_value=scale
+    tex.inputs["Detail"].default_value=3.0; tex.inputs["Roughness"].default_value=0.72
+    coord=nt.nodes.new("ShaderNodeTexCoord")
+    nt.links.new(coord.outputs["Object"],tex.inputs["Vector"])
+    ramp=nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position=0.22; ramp.color_ramp.elements[0].color=(0.58,0.62,0.63,1)
+    ramp.color_ramp.elements[1].position=0.78; ramp.color_ramp.elements[1].color=(1.0,1.0,1.0,1)
+    nt.links.new(tex.outputs["Fac"],ramp.inputs["Fac"])
+    tint=nt.nodes.new("ShaderNodeMixRGB"); tint.blend_type="MULTIPLY"; tint.inputs[0].default_value=1.0
+    tint.inputs[1].default_value=tuple(bs.inputs["Base Color"].default_value)
+    nt.links.new(ramp.outputs["Color"],tint.inputs[2]); nt.links.new(tint.outputs["Color"],bs.inputs["Base Color"])
+    bump=nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value=bump_strength
+    bump.inputs["Distance"].default_value=bump_distance
+    nt.links.new(tex.outputs["Fac"],bump.inputs["Height"]); nt.links.new(bump.outputs["Normal"],bs.inputs["Normal"])
+procedural_surface(roadmat,3.0,0.10,0.018)
+procedural_surface(grassmat,2.0,0.12,0.025)
+procedural_surface(hillmat,0.4,0.08,0.035)
 road=cube("continuous road",(0,400,-0.18),(12,1000,0.35),roadmat,0.12)
 shoulder=cube("continuous meadow",(0,400,-0.38),(180,1000,0.20),grassmat)
 for y in range(-20,830,8): cube("lane dash %03d"%y,(0,y,-0.001),(0.14,3.2,0.025),markmat,0.04)
-# Layered low rolling silhouettes against the sky; shapes are fixed and deterministic.
+# Layered distant ridges: deterministic irregular profiles, softened with smooth shading.
+# Their staggered heights and overlaps provide a varied horizon without introducing lights or shadows beyond the sun.
 for side in (-1,1):
-    for i in range(9):
-        y=18+i*58; x=side*(35+i*1.5)
-        h=8+(i%4)*2.1
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1, location=(x,y,h-0.2))
-        hill=bpy.context.object; hill.name="soft rolling distant hill"; hill.scale=(25+(i%3)*4, 38, h); bpy.ops.object.shade_smooth(); assign(hill,hillmat)
+    for i in range(8):
+        y=32+i*72; cx=side*(42+i*2.4); base=0.45+(i%3)*0.16
+        width=32+(i%3)*7; depth=54
+        verts=[]; faces=[]; n=32
+        phase=(i*1.73+side*0.41)
+        for row,(yy,fac) in enumerate(((y-depth/2,0.10),(y-depth*0.22,0.72),(y+depth*0.16,1.0),(y+depth/2,0.08))):
+            for j in range(n+1):
+                u=-1.0+2.0*j/n
+                ridge=max(0.0,1.0-u*u)**0.72
+                und=0.76+0.18*math.sin(j*0.61+phase)+0.08*math.sin(j*1.37+phase*1.9)
+                z=base+fac*(5.2+(i%4)*1.25)*ridge*und
+                verts.append((cx+u*width/2,yy,z))
+        for r in range(3):
+            for j in range(n):
+                a=r*(n+1)+j; b=a+1; c=b+n+1; d=a+n+1
+                faces.append((a,b,c,d))
+        mesh=bpy.data.meshes.new("procedural rolling ridge mesh"); mesh.from_pydata(verts,[],faces); mesh.update()
+        hill=bpy.data.objects.new("layered irregular distant ridge",mesh); sc.collection.objects.link(hill); assign(hill,hillmat)
+        for poly in mesh.polygons: poly.use_smooth=True
 
-# Story car: rounded teal compact with broad wheel arches, matte glass and warm details.
+# Rounded, readable compact: soft enamel, restrained highlights, real side-mounted wheels.
 carroot=bpy.data.objects.new("animated compact car", None); sc.collection.objects.link(carroot)
-bodymat=mat("turquoise enamel",(0.035,0.52,0.60),0.30,0.12)
-trim=mat("ink-dark rubber",(0.035,0.045,0.075),0.5)
-glass=mat("smoky blue translucent windshield",(0.11,0.26,0.34),0.18,0.04)
+bodymat=mat("matte turquoise automotive paint",(0.035,0.43,0.50),0.68,0.015)
+trim=mat("charcoal rubber and trim",(0.025,0.033,0.047),0.82)
+glass=mat("soft blue glass",(0.14,0.31,0.37),0.58,0.0)
 glass_bs=glass.node_tree.nodes.get("Principled BSDF")
-if "Transmission Weight" in glass_bs.inputs: glass_bs.inputs["Transmission Weight"].default_value=0.72
-glass_bs.inputs["Alpha"].default_value=0.34
-chrome=mat("warm chrome",(0.94,0.66,0.26),0.32,0.35)
-# Parent helper retains world transform.
+if "Transmission Weight" in glass_bs.inputs: glass_bs.inputs["Transmission Weight"].default_value=0.25
+# A tinted but mostly clear window should not hide the seated character.
+glass_bs.inputs["Alpha"].default_value=0.18
+chrome=mat("muted brass accents",(0.65,0.43,0.20),0.72,0.08)
 def parent_car(o):
     o.parent=carroot
     return o
-parent_car(cube("rounded car body",(0,0,0.60),(2.15,4.1,0.85),bodymat,0.22))
-parent_car(cube("hood",(0,1.27,0.98),(1.94,1.35,0.22),bodymat,0.15))
-# Open cabin frame (not an opaque box) leaves the seated driver readable.
-parent_car(cube("cabin roof",(0,-0.25,1.78),(1.78,1.95,0.16),bodymat,0.10))
-for _x in (-0.80,0.80):
-    for _y in (-1.08,0.58):
-        parent_car(cube("cabin window pillar",(_x,_y,1.35),(0.13,0.14,0.82),bodymat,0.045))
-parent_car(cube("front windshield",(0,0.68,1.40),(1.45,0.035,0.62),glass,0.04))
-parent_car(cube("rear glass",(0,-1.18,1.40),(1.38,0.035,0.52),glass,0.04))
-for x in (-0.56,0.56):
-    parent_car(uv("round headlamp",(x,2.02,0.72),(0.27,0.09,0.17),chrome))
-    parent_car(uv("red tail lamp",(x,-2.04,0.70),(0.22,0.08,0.14),mat("tail red",(0.75,0.10,0.07),0.4)))
+parent_car(cube("rounded lower body",(0,0,0.58),(2.05,4.0,0.78),bodymat,0.32))
+parent_car(cube("sculpted hood",(0,1.27,0.94),(1.88,1.36,0.22),bodymat,0.19))
+parent_car(cube("front bumper",(0,1.98,0.47),(1.90,0.16,0.19),trim,0.07))
+parent_car(cube("rear bumper",(0,-1.98,0.47),(1.90,0.16,0.19),trim,0.07))
+# Open-sided cabin keeps the driver visible; roof and narrow pillars define its shape.
+parent_car(cube("cabin roof",(0,-0.24,1.77),(1.72,1.95,0.17),bodymat,0.13))
+for _x in (-0.78,0.78):
+    for _y in (-1.08,0.59):
+        parent_car(cube("slim cabin pillar",(_x,_y,1.34),(0.105,0.13,0.82),bodymat,0.05))
+parent_car(cube("front windshield",(0,0.69,1.39),(1.46,0.025,0.59),glass,0.06))
+parent_car(cube("rear window",(0,-1.18,1.39),(1.35,0.025,0.49),glass,0.06))
+# Grille, lamps and mirrors provide a recognizable silhouette without gloss.
+parent_car(cube("front grille",(0,2.073,0.66),(0.64,0.025,0.19),trim,0.045))
+for x in (-0.63,0.63):
+    parent_car(uv("warm headlamp",(x,2.045,0.72),(0.20,0.045,0.13),chrome))
+    parent_car(uv("red tail lamp",(x,-2.045,0.70),(0.16,0.045,0.12),mat("tail lamp red",(0.62,0.075,0.055),0.72)))
+    parent_car(cube("side mirror",(x*1.13,0.48,1.38),(0.16,0.24,0.10),trim,0.06))
 wheels=[]
-for x in (-1.08,1.08):
-    for y in (-1.27,1.27):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.36,minor_radius=0.14,major_segments=24,minor_segments=12,location=(x,y,0.39),rotation=(math.pi/2,0,0))
-        w=bpy.context.object; w.name="rolling black tire"; assign(w,trim); parent_car(w); wheels.append(w)
-        parent_car(uv("gold wheel hub",(x, y+(0.145 if y>0 else -0.145),0.39),(0.20,0.055,0.20),chrome))
-# Real steering rim, placed just ahead of the driver's card.
-bpy.ops.mesh.primitive_torus_add(major_radius=0.28,minor_radius=0.045,major_segments=32,minor_segments=10,location=(-0.47,0.36,1.05),rotation=(math.pi/2,0,0))
+for x in (-1.035,1.035):
+    for y in (-1.25,1.25):
+        # A parent pivot spins about the vehicle's X axle; the tire retains its YZ plane.
+        pivot=bpy.data.objects.new("wheel axle pivot",None); sc.collection.objects.link(pivot)
+        pivot.location=(x,y,0.39); parent_car(pivot); wheels.append(pivot)
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.34,minor_radius=0.135,major_segments=32,minor_segments=12,location=(0,0,0),rotation=(0,math.pi/2,0))
+        w=bpy.context.object; w.name="side-mounted rolling tire"; assign(w,trim); w.parent=pivot
+        hub=uv("inset brass hub",((0.145 if x>0 else -0.145),0,0),(0.052,0.19,0.19),chrome); hub.parent=pivot
+# Steering wheel remains close to the driver's visible hands.
+bpy.ops.mesh.primitive_torus_add(major_radius=0.25,minor_radius=0.04,major_segments=32,minor_segments=10,location=(-0.47,0.36,1.05),rotation=(math.pi/2,0,0))
 steer=bpy.context.object; steer.name="steering wheel"; assign(steer,trim); parent_car(steer)
 
-# Large roadside tree (independent of the car): lush crown and sculptural trunk.
-bark=mat("cinnamon bark",(0.37,0.19,0.10),0.9)
-leaf1=mat("leaf green",(0.19,0.53,0.22),0.82); leaf2=mat("sunlit leaf",(0.35,0.68,0.25),0.82)
-bpy.ops.mesh.primitive_cylinder_add(vertices=20,radius=0.34,depth=4.7,location=(2.7,15.8,2.32))
-trunk=bpy.context.object; trunk.name="roadside tree trunk"; assign(trunk,bark); trunk.rotation_euler[1]=0.07
-for i,(dx,dy,dz,scal) in enumerate([(-1.0,0,4.7,1.8),(0.9,0.1,4.8,1.7),(0,0,5.8,1.85),(-0.25,-0.2,6.6,1.45),(1.25,-0.1,6.2,1.2)]):
-    uv("rounded tree crown %d"%i,(2.7+dx,15.8+dy,dz),(scal,scal*0.88,scal*0.86),leaf1 if i%2 else leaf2,32,18)
+# Large roadside tree: tapered trunk, visible branch structure, and an irregular multi-lobed canopy.
+bark=mat("cinnamon bark",(0.37,0.19,0.10),0.94)
+leaf1=mat("leaf green",(0.19,0.53,0.22),0.90); leaf2=mat("sunlit leaf",(0.35,0.68,0.25),0.90)
+# Tapered mesh trunk with slight lean; geometry only, no new lights.
+_tree_x,_tree_y=2.7,15.8
+_tverts=[(-0.34,-0.30,0), (0.34,-0.30,0), (0.34,0.30,0), (-0.34,0.30,0),
+         (-0.25,-0.23,4.5),(0.25,-0.23,4.5),(0.25,0.23,4.5),(-0.25,0.23,4.5)]
+_tfaces=[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)]
+_tm=bpy.data.meshes.new("tapered tree trunk mesh"); _tm.from_pydata(_tverts,[],_tfaces); _tm.update()
+trunk=bpy.data.objects.new("roadside tree tapered trunk",_tm); sc.collection.objects.link(trunk); trunk.location=(_tree_x,_tree_y,0); trunk.rotation_euler[1]=0.07; assign(trunk,bark)
+# Forked branches visually break the single pole silhouette.
+for i,(a,b,r) in enumerate([((0,0,2.35),(-1.05,0,4.35),0.16),((0,0,2.6),(1.12,0.10,4.55),0.15),((0,0,3.15),(-0.12,-0.10,5.25),0.13)]):
+    p1=Vector((_tree_x+a[0],_tree_y+a[1],a[2])); p2=Vector((_tree_x+b[0],_tree_y+b[1],b[2])); vec=p2-p1
+    bpy.ops.mesh.primitive_cone_add(vertices=12,radius1=r,radius2=r*0.50,depth=vec.length,location=(p1+p2)*0.5)
+    branch=bpy.context.object; branch.name="tree fork branch %d"%i; branch.rotation_mode="QUATERNION"; branch.rotation_quaternion=vec.to_track_quat("Z","Y"); assign(branch,bark)
+# Clustered, slightly varied ellipsoidal foliage reads as a broad natural canopy, not a single sphere.
+_canopy=[(-1.20,0.0,4.85,(1.55,1.16,1.28)),(0.70,0.12,4.95,(1.48,1.20,1.22)),
+         (-0.20,-0.18,5.85,(1.45,1.24,1.37)),(-1.05,-0.05,6.12,(1.13,0.98,1.03)),
+         (0.93,-0.16,6.18,(1.08,1.0,1.13)),(0.02,0.20,6.72,(0.92,0.86,0.92))]
+for i,(dx,dy,dz,sz) in enumerate(_canopy):
+    crown=uv("irregular leafy crown %d"%i,(_tree_x+dx,_tree_y+dy,dz),sz,leaf1 if i%3 else leaf2,24,16)
+    # Seeded vertex perturbation adds gentle asymmetry without changing the animation.
+    _rng=random.Random(430+i); mesh=crown.data
+    for v in mesh.vertices:
+        f=1.0+_rng.uniform(-0.055,0.055); v.co.x*=f; v.co.y*=f
+    mesh.update()
 
 # Camera and driver use the repository's genuine flat-to-camera Toon rig and bundled face art.
 cam_data=bpy.data.cameras.new("editorial camera"); cam=bpy.data.objects.new("editorial camera",cam_data); sc.collection.objects.link(cam); sc.camera=cam
@@ -292,13 +374,18 @@ for fc in action_fcurves(carroot):
     for kp in fc.keyframe_points:
         # Dense samples of the same analytic path; don't let a second Bezier spline diverge.
         kp.interpolation="LINEAR"
-# Continuous wheel spin, small suspension bob and steering angle.
+# Rotate each axle according to arc length of the actual shared car path.
+_travel=0.0; _last=(path_value(1,root_x),path_value(1,root_y))
+for _f in range(1,NF+1):
+    _current=(path_value(_f,root_x),path_value(_f,root_y))
+    _travel += math.hypot(_current[0]-_last[0],_current[1]-_last[1]); _last=_current
+    for wheel in wheels:
+        wheel.rotation_mode="XYZ"; wheel.rotation_euler[0]=-_travel/0.475
+        wheel.keyframe_insert("rotation_euler",frame=_f,index=0)
 for wheel in wheels:
-    wheel.rotation_mode="XYZ"
-    wheel.rotation_euler[1]=0
-    wheel.keyframe_insert("rotation_euler",frame=1,index=1)
-    wheel.rotation_euler[1]=math.tau*2.5
-    wheel.keyframe_insert("rotation_euler",frame=NF,index=1)
+    for fc in action_fcurves(wheel):
+        for kp in fc.keyframe_points:
+            kp.interpolation="LINEAR"
 for f,ang in [(1,0),(frame_at(4.18),0),(frame_at(5.0),-0.26),(frame_at(7.7),-0.18),(frame_at(12.3),-0.12),(frame_at(23.7),-0.04),(frame_at(30.9),0),(NF,0)]:
     steer.rotation_euler[1]=ang; steer.keyframe_insert("rotation_euler",frame=f,index=1)
 for obj in (steer,):
