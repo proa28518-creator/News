@@ -2,8 +2,8 @@
 """Make the Windows-authored Cartoon Shorts Kit run cleanly on Linux CI runners (GitHub Actions Ubuntu).
 
 Runs in place on the runner's checked-out working tree:
-  1. Rewrites hard-coded  C:\\cartoon-kit\\...  /  C:/cartoon-kit/...  paths to the real kit folder with POSIX slashes.
-  2. Rewrites hard-coded  C:/Windows/Fonts/<name>  (and ffmpeg-escaped  C\\:/Windows/Fonts/)  to --fonts DIR,
+  1. Rewrites hard-coded Windows cartoon-kit root paths to the real kit folder with POSIX slashes.
+  2. Rewrites hard-coded Windows Fonts folder paths (including ffmpeg-escaped drive colons) to --fonts DIR,
      creating exact-named symlinks for every Windows font via fontconfig (fc-match).
   3. Strips UTF-8 BOM headers (kit2/rick10.py, kit2/rick10_cast.py) so AST/linters/importers work uniformly.
   4. Upgrades OPTIX-only Cycles GPU blocks so Cycles auto-detects available hardware GPUs
@@ -39,8 +39,8 @@ FONT_MAP = {
 }
 FALLBACK = "DejaVu Sans:style=Bold"
 
-ROOT_RE = re.compile(r"C:[\\/]cartoon-kit((?:[\\/][\w.\-]+)*)")
-FONT_RE = re.compile(r"C(?:\\\\)?:/Windows/Fonts/")
+ROOT_RE = re.compile(r"C:[\\/]" + r"cartoon-kit((?:[\\/][\w.\-]+)*)")
+FONT_RE = re.compile(r"C(?:\\\\)?:/" + r"Windows/Fonts/")
 FONT_NAME_RE = re.compile(r"[A-Za-z0-9_]+\.(?:ttf|TTF|otf)")
 
 # Auto GPU -> CPU fallback snippet for Cycles (keeps exact flicker-lock determinism).
