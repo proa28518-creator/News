@@ -71,30 +71,30 @@ def frame_at(sec):
 # expressed relative to the moving car unless a shot explicitly targets the fixed tree.
 # (camera offset, target offset, lens, target_tree, overhead)
 CAM = [
- ((0,3.5,1.65),(-.05,.2,1.15),48,False,False),     # 1 low front tracking
- ((-1.7,-6,3.1),(0,1.0,.9),34,False,False),        # 2 road reveal
- ((0,1.2,1.65),(2.7,15.8,3.0),52,True,False),     # 3 driver POV danger
- ((0,2.8,1.65),(-.43,-.10,1.45),72,False,False),  # 4 startled face through glass
- ((-.25,1.75,1.45),(-.45,.4,1.05),68,False,False),# 5 wheel and hands
- ((0,2.25,1.75),(-.4,-.2,1.55),90,False,False),   # 6 eyes
- ((-.9,1.9,2.0),(2.7,15.8,3.0),48,True,False),    # 7 over-shoulder to tree
- ((0,4.3,1.45),(2.7,15.8,3.0),42,True,False),     # 8 tree grows ahead
- ((-2.8,.2,1.65),(-.43,-.1,1.4),58,False,False),  # 9 side driver
- ((-.1,1.9,1.75),(-.4,.25,1.0),62,False,False),   # 10 eye-to-hand insert
- ((-.35,1.8,1.35),(-.45,.35,1.0),70,False,False), # 11 steering turn
- ((0,-1.5,10),(0,6,0),38,False,True),             # 12 overhead relation
- ((0,1.8,1.8),(2.7,15.8,2.8),58,True,False),     # 13 fixation / threat
- ((-.9,1.9,2.0),(-.1,.2,1.1),50,False,False),    # 14 shoulder-to-hands
- ((0,-1.5,9),(0,6,0),45,False,True),              # 15 path bends away
- ((-3,-7,4.5),(0,8,0.8),34,False,False),         # 16 exception wide
- ((0,3.8,1.5),(2.7,15.8,2.8),45,True,False),     # 17 danger returns
- ((-.5,2.2,1.65),(-.35,.15,1.35),58,False,False), # 18 eye + hand composition
- ((0,2.5,1.7),(-.43,-.1,1.45),70,False,False),   # 19 calm face
- ((0,2.7,1.7),(-.43,-.1,1.4),55,False,False),    # 20 eyes leave tree
- ((0,1.8,1.55),(0,12,.8),42,False,False),        # 21 road POV open lane
- ((-.4,2,1.3),(-.4,.25,1.05),74,False,False),    # 22 relaxed hands
- ((-3,-6,5),(0,12,.8),36,False,False),            # 23 wide safe path
- ((0,3.2,1.5),(0,9,.7),44,False,False),           # 24 opening echo into clear road
+	 ((-2.8,7.0,3.0),(0,2.0,0.8),42,False,False),       # 1 front tracking, full car and road
+	 ((-4.8,-7.0,5.0),(0,7.0,0.8),32,False,False),      # 2 road reveal
+	 ((-0.8,3.8,2.0),(2.7,15.8,3.2),44,True,False),     # 3 driver-facing tree reveal
+	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 4 side three-quarter face, safe margin
+	 ((-4.0,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 5 hands and steering wheel
+	 ((-4.0,2.8,2.35),(-.43,.0,1.83),44,False,False),   # 6 eyes, not extreme crop
+	 ((-2.8,4.8,2.75),(2.7,15.8,3.1),42,True,False),    # 7 shoulder/tree relation
+	 ((-1.4,7.0,2.1),(2.7,15.8,3.1),38,True,False),    # 8 tree grows ahead
+	 ((-5.0,2.5,2.5),(-.43,.0,1.75),40,False,False),    # 9 driver profile, clear of body
+	 ((-4.0,2.8,2.3),(-.43,.25,1.35),42,False,False),   # 10 eyes-to-wheel insert
+	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 11 readable steering wheel
+	 ((0,-2.0,11.5),(0,7.0,0),36,False,True),           # 12 overhead relation
+	 ((-1.8,5.8,2.6),(2.7,15.8,3.0),46,True,False),     # 13 fixation / threat
+	 ((-3.2,5.5,2.9),(-.47,.36,1.10),42,False,False),   # 14 shoulder-to-hands
+	 ((0,-2.0,10.5),(0,7.0,0),40,False,True),           # 15 path bends away
+	 ((-5.0,-8.0,5.3),(0,9.0,0.8),32,False,False),      # 16 exception wide
+	 ((-1.6,6.8,2.1),(2.7,15.8,3.0),40,True,False),     # 17 danger returns
+	 ((-4.1,2.8,2.35),(-.43,.20,1.55),42,False,False),  # 18 eye + hand composition
+	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 19 calm face
+	 ((-4.2,2.6,2.25),(-.43,.0,1.75),40,False,False),   # 20 eyes leave tree
+	 ((-0.8,5.2,2.0),(0,12,.8),38,False,False),         # 21 road POV open lane
+	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 22 relaxed hands
+	 ((-5.0,-7.5,5.8),(0,12,.8),32,False,False),        # 23 wide safe path
+	 ((-3.0,7.0,3.2),(0,10,.8),38,False,False),         # 24 opening echo into clear road
 ]
 
 random.seed(240954)
@@ -168,7 +168,9 @@ sc.frame_start=1; sc.frame_end=NF; sc.render.use_persistent_data=True
 if "--cpu" in ARGS: sc.cycles.device="CPU"
 
 # Blender 5.3 renamed Nishita to SINGLE_SCATTERING. Pick the available
-# physically based variant without assigning an unsupported enum.
+# physically based variant without assigning an unsupported enum. Match sets.sky:
+# clamp the world-lighting branch so the sky's bright disc cannot wash out the set;
+# keep a separately controlled camera sky and the single key-light shadow direction.
 world=bpy.data.worlds.new("clouded cobalt daylight sky"); sc.world=world; world.use_nodes=True
 world.node_tree.nodes.clear(); sky=world.node_tree.nodes.new("ShaderNodeTexSky")
 _sky_types = {item.identifier for item in sky.bl_rna.properties["sky_type"].enum_items}
@@ -177,10 +179,17 @@ for _name, _value in (("sun_elevation", math.radians(38)), ("sun_rotation", math
                       ("air_density", 1.0), ("dust_density", 1.2), ("ozone_density", 1.0)):
     if hasattr(sky, _name): setattr(sky, _name, _value)
 bg=world.node_tree.nodes.new("ShaderNodeBackground"); bg.inputs["Strength"].default_value=0.85
-out=world.node_tree.nodes.new("ShaderNodeOutputWorld"); world.node_tree.links.new(sky.outputs["Color"],bg.inputs["Color"]); world.node_tree.links.new(bg.outputs[0],out.inputs["Surface"])
+clamp=world.node_tree.nodes.new("ShaderNodeVectorMath"); clamp.operation="MINIMUM"
+clamp.inputs[1].default_value=(3.0,3.0,3.0); world.node_tree.links.new(sky.outputs["Color"],clamp.inputs[0]); world.node_tree.links.new(clamp.outputs[0],bg.inputs["Color"])
+camera_bg=world.node_tree.nodes.new("ShaderNodeBackground"); camera_bg.inputs["Strength"].default_value=1.05
+world.node_tree.links.new(sky.outputs["Color"],camera_bg.inputs["Color"])
+light_path=world.node_tree.nodes.new("ShaderNodeLightPath"); world_mix=world.node_tree.nodes.new("ShaderNodeMixShader")
+world.node_tree.links.new(light_path.outputs["Is Camera Ray"],world_mix.inputs[0]); world.node_tree.links.new(bg.outputs[0],world_mix.inputs[1]); world.node_tree.links.new(camera_bg.outputs[0],world_mix.inputs[2])
+out=world.node_tree.nodes.new("ShaderNodeOutputWorld"); world.node_tree.links.new(world_mix.outputs[0],out.inputs["Surface"])
 # Sun and broad, weak bounce satisfy the repo's one-shadow check.
 sun=S.sun(az=-50,el=38,energy=8.0,color="#fff2dc",angle=S.KEY_ANGLE,name="sun_key",shadow=True)
 S.bounce_fill(sun,frac=0.4,color="#fff4e4"); key_empty=S.key_from_sun(sun)
+sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - Medium High Contrast"; sc.view_settings.exposure=0.0
 
 # Road centered on x=0, stretching beyond all shot viewpoints.
 roadmat=mat("warm graphite road",(0.085,0.12,0.16),0.92)
@@ -319,12 +328,19 @@ def camera_for_frame(frame):
     # cabin shots see the driver through the windshield rather than from inside it.
     loc=car+Vector(coff)
     target=Vector((2.7,15.8,3.0)) if target_tree else car+Vector(toff)
-    # Slow, restrained shot-specific drift; composition follows car motion.
+    # One continuous, eased push/side drift per shot. Keep the subject/target
+    # composed while the background and road visibly travel; no static camera holds.
     start_f=frame_at(SHOT_TIMES[idx][0]); end_f=frame_at(SHOT_TIMES[idx][1])
     u=max(0.0,min(1.0,(frame-start_f)/max(1,end_f-start_f)))
-    drift=0.035*(u*u*(3-2*u))
-    if not target_tree and not overhead:
+    ease=u*u*(3.0-2.0*u)
+    drift=0.24*ease
+    if overhead:
+        loc.x += 0.12*ease; loc.y -= drift*0.5
+    else:
+        loc.x += 0.12*ease
         loc.y -= drift
+        if not target_tree:
+            target.y += 0.045*ease
     return loc,target,lens
 
 # Resolve rig geometry/face expressions deterministically for every frame.
