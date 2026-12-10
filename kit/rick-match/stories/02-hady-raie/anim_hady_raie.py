@@ -27,6 +27,7 @@ for _p in (HERE, os.path.join(HERE, "rig"), STORY01, RM, os.path.join(RM, "kit2"
 
 # Prefer this story's Arabic mouth shapes when the shared rig imports lipsync.
 sys.path.insert(0, os.path.join(HERE, "rig"))
+from motion_model import frame_at, hermite_value, shot_index, smoothstep
 import sets as S
 import toonrig as TR
 
@@ -64,15 +65,12 @@ SHOT_TIMES = [
     (33.80, 35.72), (35.96, 36.73), (36.98, 38.49), (38.64, 39.73),
 ]
 
-def frame_at(sec):
-    return max(1, min(NF, int(round(sec * FPS)) + 1))
-
 # Twenty-four storyboard-specific compositions. Camera coordinates and targets are
 # expressed relative to the moving car unless a shot explicitly targets the fixed tree.
 # (camera offset, target offset, lens, target_tree, overhead)
 CAM = [
-	 ((-2.8,7.0,3.0),(0,2.0,0.8),42,False,False),       # 1 front tracking, full car and road
-	 ((-4.8,-7.0,5.0),(0,7.0,0.8),32,False,False),      # 2 road reveal
+	 ((-2.8,7.0,3.0),(0,0.0,0.8),32,False,False),       # 1 front tracking, full car and road
+	 ((-4.8,-7.0,5.0),(0,3.5,0.8),32,False,False),      # 2 road reveal
 	 ((-0.8,3.8,2.0),(2.7,15.8,3.2),44,True,False),     # 3 driver-facing tree reveal
 	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 4 side three-quarter face, safe margin
 	 ((-4.0,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 5 hands and steering wheel
@@ -82,19 +80,19 @@ CAM = [
 	 ((-5.0,2.5,2.5),(-.43,.0,1.75),40,False,False),    # 9 driver profile, clear of body
 	 ((-4.0,2.8,2.3),(-.43,.25,1.35),42,False,False),   # 10 eyes-to-wheel insert
 	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 11 readable steering wheel
-	 ((0,-2.0,11.5),(0,7.0,0),36,False,True),           # 12 overhead relation
+	 ((0,-2.0,11.5),(0,3.5,0),36,False,True),           # 12 overhead relation
 	 ((-1.8,5.8,2.6),(2.7,15.8,3.0),46,True,False),     # 13 fixation / threat
 	 ((-3.2,5.5,2.9),(-.47,.36,1.10),42,False,False),   # 14 shoulder-to-hands
-	 ((0,-2.0,10.5),(0,7.0,0),40,False,True),           # 15 path bends away
-	 ((-5.0,-8.0,5.3),(0,9.0,0.8),32,False,False),      # 16 exception wide
+	 ((0,-2.0,10.5),(0,3.5,0),40,False,True),           # 15 path bends away
+	 ((-5.0,-8.0,5.3),(0,3.5,0.8),32,False,False),      # 16 exception wide
 	 ((-1.6,6.8,2.1),(2.7,15.8,3.0),40,True,False),     # 17 danger returns
 	 ((-4.1,2.8,2.35),(-.43,.20,1.55),42,False,False),  # 18 eye + hand composition
 	 ((-4.2,2.6,2.25),(-.43,.0,1.82),40,False,False),   # 19 calm face
 	 ((-4.2,2.6,2.25),(-.43,.0,1.75),40,False,False),   # 20 eyes leave tree
 	 ((-0.8,5.2,2.0),(0,12,.8),38,False,False),         # 21 road POV open lane
 	 ((-3.8,2.8,1.95),(-.47,.36,1.05),42,False,False),  # 22 relaxed hands
-	 ((-5.0,-7.5,5.8),(0,12,.8),32,False,False),        # 23 wide safe path
-	 ((-3.0,7.0,3.2),(0,10,.8),38,False,False),         # 24 opening echo into clear road
+	 ((-5.0,-7.5,5.8),(0,3.5,.8),32,False,False),       # 23 wide safe path
+	 ((-3.0,7.0,3.2),(0,0.0,.8),32,False,False),         # 24 opening echo into clear road
 ]
 
 random.seed(240954)
@@ -257,12 +255,8 @@ cam.data.dof.use_dof=True; cam.data.dof.aperture_blades=7; cam.data.dof.aperture
 cam.location=(0.0,-4.0,1.0); cam.rotation_quaternion=(Vector((0.0,2.0,0.8))-cam.location).to_track_quat("-Z","Y")
 
 def path_value(frame, values):
-    if frame <= root_keys[0]: return values[0]
-    for i in range(len(root_keys)-1):
-        if frame <= root_keys[i+1]:
-            u=(frame-root_keys[i])/float(root_keys[i+1]-root_keys[i]); u=max(0,min(1,u)); u=u*u*(3-2*u)
-            return values[i]+(values[i+1]-values[i])*u
-    return values[-1]
+    # One C1 spline drives car, driver world-root and camera follow.
+    return hermite_value(frame, root_keys, values)
 
 driver=TR.Toon("driver","he",1.12,key_empty,cam,seed=24,
                root=lambda f: Vector((path_value(f,root_x)-0.43,path_value(f,root_y)+0.02,0.56)))
@@ -286,16 +280,18 @@ if os.path.isfile(WORDS):
 # Small steering correction away from the tree; lateral car path is smooth and
 # deliberately stays clear of the trunk. There is no impact or crash animation.
 root_keys=[1,frame_at(10.5),frame_at(17.4),frame_at(24.0),frame_at(32.0),NF]
-root_x=[0.0,0.0,-0.10,-0.62,-1.12,-1.18]
-root_y=[0.0,2.2,4.0,5.4,7.0,7.55]
+root_x=[0.0,0.15,0.35,0.45,-1.12,-1.18]
+root_y=[0.0,2.9,5.1,7.0,9.2,14.7]
 for _f in range(1,NF+1):
     _cx=path_value(_f,root_x); _cy=path_value(_f,root_y)
     assert math.hypot(_cx-2.7,_cy-15.8)>3.2, "car/tree clearance violated at frame %d"%_f
-for f,x,y in zip(root_keys,root_x,root_y):
-    carroot.location=(x,y,0); carroot.keyframe_insert("location",frame=f)
+for _f in range(1,NF+1):
+    carroot.location=(path_value(_f,root_x),path_value(_f,root_y),0)
+    carroot.keyframe_insert("location",frame=_f)
 for fc in action_fcurves(carroot):
     for kp in fc.keyframe_points:
-        kp.interpolation="BEZIER"; kp.handle_left_type="AUTO_CLAMPED"; kp.handle_right_type="AUTO_CLAMPED"
+        # Dense samples of the same analytic path; don't let a second Bezier spline diverge.
+        kp.interpolation="LINEAR"
 # Continuous wheel spin, small suspension bob and steering angle.
 for wheel in wheels:
     wheel.rotation_mode="XYZ"
@@ -305,7 +301,7 @@ for wheel in wheels:
     wheel.keyframe_insert("rotation_euler",frame=NF,index=1)
 for f,ang in [(1,0),(frame_at(4.18),0),(frame_at(5.0),-0.26),(frame_at(7.7),-0.18),(frame_at(12.3),-0.12),(frame_at(23.7),-0.04),(frame_at(30.9),0),(NF,0)]:
     steer.rotation_euler[1]=ang; steer.keyframe_insert("rotation_euler",frame=f,index=1)
-for obj in (carroot,steer):
+for obj in (steer,):
     if obj.animation_data and obj.animation_data.action:
         for fc in action_fcurves(obj):
             for kp in fc.keyframe_points:
@@ -315,12 +311,7 @@ for obj in (carroot,steer):
 # shot, a subtle 12+ frame eased push changes composition without interrupting
 # the car's continuous motion.
 def camera_for_frame(frame):
-    sec=(frame-1)/FPS
-    idx=0
-    for i,(start,end) in enumerate(SHOT_TIMES):
-        if start <= sec < end or (i==23 and sec<=end):
-            idx=i; break
-        if sec>=start: idx=i
+    idx=shot_index(frame, SHOT_TIMES, FPS)
     coff,toff,lens,target_tree,overhead=CAM[idx]
     cx=path_value(frame,root_x); cy=path_value(frame,root_y)
     car=Vector((cx,cy,0))
@@ -330,9 +321,11 @@ def camera_for_frame(frame):
     target=Vector((2.7,15.8,3.0)) if target_tree else car+Vector(toff)
     # One continuous, eased push/side drift per shot. Keep the subject/target
     # composed while the background and road visibly travel; no static camera holds.
-    start_f=frame_at(SHOT_TIMES[idx][0]); end_f=frame_at(SHOT_TIMES[idx][1])
+    start_f=frame_at(SHOT_TIMES[idx][0])
+    # Carry the active composition through VO gaps, drifting into the next cut.
+    end_f=frame_at(SHOT_TIMES[idx+1][0]) if idx+1<len(SHOT_TIMES) else frame_at(SHOT_TIMES[idx][1])
     u=max(0.0,min(1.0,(frame-start_f)/max(1,end_f-start_f)))
-    ease=u*u*(3.0-2.0*u)
+    ease=smoothstep(u)
     drift=0.24*ease
     if overhead:
         loc.x += 0.12*ease; loc.y -= drift*0.5
