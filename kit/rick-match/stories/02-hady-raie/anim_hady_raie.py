@@ -259,7 +259,7 @@ driver=TR.Toon("driver","he",1.12,key_empty,cam,seed=24,
                root=lambda f: Vector((path_value(f,root_x)-0.43,path_value(f,root_y)+0.02,0.56)))
 # Hand-keyed eye, brow and steering performance, tied to the storyboard beats.
 for f,vals in [
- (1,dict(eo=.92,ew=.55,brow=.0,brow_lift=.05,look=0,lean=1,aLx=-.55,aLy=1.6,aRx=.45,aRy=1.6)),
+ (1,dict(eo=.92,ew=.55,brow=.0,brow_lift=.05,look=0,lean=1,mo_teeth=0.0,aLx=-.55,aLy=1.6,aRx=.45,aRy=1.6)),
  (frame_at(2.1),dict(eo=1.0,ew=1.0,brow=.48,brow_lift=.55,look=.35,lean=-3)),
  (frame_at(4.15),dict(eo=.96,ew=.82,brow=.7,brow_lift=.65,look=.25,lean=-6,aLx=-.65,aLy=1.5,aRx=.55,aRy=1.4)),
  (frame_at(7.9),dict(look=.8,brow=.4,lean=2)),
