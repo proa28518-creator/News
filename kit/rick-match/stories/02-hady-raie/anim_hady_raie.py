@@ -25,6 +25,8 @@ for _p in (HERE, os.path.join(HERE, "rig"), STORY01, RM, os.path.join(RM, "kit2"
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+# Prefer this story's Arabic mouth shapes when the shared rig imports lipsync.
+sys.path.insert(0, os.path.join(HERE, "rig"))
 import sets as S
 import toonrig as TR
 
@@ -165,11 +167,15 @@ sc=bpy.context.scene; sc.render.resolution_percentage=PCT; sc.render.fps=FPS
 sc.frame_start=1; sc.frame_end=NF; sc.render.use_persistent_data=True
 if "--cpu" in ARGS: sc.cycles.device="CPU"
 
-# Procedural Nishita sky keeps cloud structure when no Poly Haven asset bundle is present.
+# Blender 5.3 renamed Nishita to SINGLE_SCATTERING. Pick the available
+# physically based variant without assigning an unsupported enum.
 world=bpy.data.worlds.new("clouded cobalt daylight sky"); sc.world=world; world.use_nodes=True
 world.node_tree.nodes.clear(); sky=world.node_tree.nodes.new("ShaderNodeTexSky")
-sky.sky_type="NISHITA"; sky.sun_elevation=math.radians(38); sky.sun_rotation=math.radians(130)
-sky.air_density=1.0; sky.dust_density=1.2; sky.ozone_density=1.0
+_sky_types = {item.identifier for item in sky.bl_rna.properties["sky_type"].enum_items}
+sky.sky_type = "NISHITA" if "NISHITA" in _sky_types else "SINGLE_SCATTERING"
+for _name, _value in (("sun_elevation", math.radians(38)), ("sun_rotation", math.radians(130)),
+                      ("air_density", 1.0), ("dust_density", 1.2), ("ozone_density", 1.0)):
+    if hasattr(sky, _name): setattr(sky, _name, _value)
 bg=world.node_tree.nodes.new("ShaderNodeBackground"); bg.inputs["Strength"].default_value=0.85
 out=world.node_tree.nodes.new("ShaderNodeOutputWorld"); world.node_tree.links.new(sky.outputs["Color"],bg.inputs["Color"]); world.node_tree.links.new(bg.outputs[0],out.inputs["Surface"])
 # Sun and broad, weak bounce satisfy the repo's one-shadow check.
