@@ -54,6 +54,16 @@ def validate_word_timing(path, duration_seconds):
     return {"status": "PASS", "word_count": len(data), "duration_seconds": round(duration_seconds, 3)}
 
 
+def mp4_video_frame_count(path):
+    """Return the decoded frame count reported by ffprobe for the first video stream."""
+    res = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+         "-show_entries", "stream=nb_read_frames", "-of", "default=nokey=1:noprint_wrappers=1", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    return int(res.stdout.strip())
+
+
 def mp4_has_audio(path):
     """Return whether ffprobe reports at least one audio stream."""
     res = subprocess.run(
@@ -212,7 +222,7 @@ def main():
         with open(concat_txt, "w", encoding="utf-8") as fh:
             for p in all_seq:
                 safe_p = p.replace("\\", "/").replace("'", "'\\''")
-                fh.write(f"file '{safe_p}'\nduration {1.0 / a.fps:.6f}\n")
+                fh.write(f"file '{safe_p}'\nduration {1.0 / a.fps:.12f}\n")
             safe_last = all_seq[-1].replace("\\", "/").replace("'", "'\\''")
             fh.write(f"file '{safe_last}'\n")
 
@@ -231,12 +241,27 @@ def main():
             subprocess.run([
                 "ffmpeg", "-v", "error", "-y",
                 "-i", str(silent_mp4), "-i", a.audio,
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                "-shortest", "-movflags", "+faststart", str(mp4_path),
+                "-c:v", "copy", "-af", "apad=pad_dur=0.1", "-c:a", "aac", "-b:a", "192k",
+                "-t", f"{len(all_seq) / a.fps:.12f}", "-movflags", "+faststart", str(mp4_path),
             ], check=True)
             silent_mp4.unlink(missing_ok=True)
         concat_txt.unlink(missing_ok=True)
         report["video_file"] = mp4_path.name
+        try:
+            encoded_frames = mp4_video_frame_count(mp4_path)
+            frame_count_ok = encoded_frames == len(all_seq)
+            report["gates"]["encoded_frame_count"] = {
+                "status": "PASS" if frame_count_ok else "FAIL",
+                "actual": encoded_frames,
+                "expected": len(all_seq),
+            }
+        except (subprocess.CalledProcessError, ValueError, OSError) as exc:
+            report["gates"]["encoded_frame_count"] = {
+                "status": "FAIL", "expected": len(all_seq), "error": str(exc),
+            }
+            frame_count_ok = False
+        if not frame_count_ok:
+            report["overall_status"] = "FAIL"
 
         if a.audio:
             try:
@@ -344,6 +369,9 @@ def main():
         "|---|---|---|",
     ]
     fc = report["gates"]["frames_complete"]
+    if "encoded_frame_count" in report["gates"]:
+        encoded = report["gates"]["encoded_frame_count"]
+        md.append(f"| Encoded Video Frames | **{encoded['status']}** | `{encoded.get('actual', 'N/A')}/{encoded['expected']}` decoded frames |")
     md.append(f"| Frame Completeness | **{fc['status']}** | `{fc['present']}/{fc['expected']}` present" +
               (f" (missing: `{fc['missing_sample']}`)" if fc["missing_sample"] else "") + " |")
     for gate_name, label in (("audio_mux", "Audio Mux"), ("word_timing", "Word Timing Metadata")):
