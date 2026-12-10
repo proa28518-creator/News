@@ -18,7 +18,7 @@ from bpy_extras import anim_utils
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", ".."))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 RM = os.path.join(REPO, "kit", "rick-match")
 STORY01 = os.path.join(RM, "stories", "01-salted-cows")
 for _p in (HERE, os.path.join(HERE, "rig"), STORY01, RM, os.path.join(RM, "kit2"), os.path.join(STORY01, "rig")):
