@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends \
   ca-certificates curl xz-utils procps \
-  ffmpeg fontconfig fonts-dejavu-core fonts-dejavu-extra fonts-liberation \
+  ffmpeg fontconfig fonts-dejavu-core fonts-dejavu-extra fonts-liberation fonts-noto-core \
   libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 \
   libsm6 libice6 libxcursor1 libxinerama1 libxrandr2 libgl1 libegl1 libgomp1 >/dev/null
 

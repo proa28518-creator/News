@@ -123,3 +123,39 @@ To work seamlessly with `render-20x.yml` across 20 shards, every new section scr
    - `--nocache` and `--cpu`
 3. Use `sets.render_settings(SPP)` and assert `sets.one_shadow_check()`.
 4. Use deterministic seeds (`random.Random(fixed_seed)`) for all procedural placement/crowds so all 20 parallel runners construct the exact same world state!
+5. Copy the updated `rig/lipsync.py` from `01-salted-cows/rig/lipsync.py` into new story folders so Arabic phoneme mouth shapes are active.
+
+---
+
+## 5. Arabic Content Pipeline (Voiceover, Lip-Sync, 3D Signs & Burned-In Captions)
+
+This channel produces **Arabic-language cartoon shorts** (`ar`). Four dedicated components guarantee native Arabic support end-to-end on Linux runners:
+
+1. **Arabic Voiceover Word Timings (`kit/cartoon-daily/tools/words.py`):**
+   - Auto-detects Arabic script in `script.txt` (`--lang auto` -> `language="ar"`, default Arabic speaking pace `--wps 3.1`).
+   - Aligns `faster-whisper` Arabic timestamps onto `script.txt` (normalizing hamza/alef/tashkeel only during matching while preserving exact original Arabic spelling and diacritics in UTF-8 `words.json`).
+2. **Arabic Lip-Sync (`kit/rick-match/stories/01-salted-cows/rig/lipsync.py`):**
+   - Maps Arabic bilabials (`م`, `ب`) to full lip closure, `ف` to teeth-on-lip, `ا / آ / أ / ع / َ` to wide-open mouth, `و / ُ` to rounded lips, and `ي / ى / إ / ِ` to wide teeth shape.
+   - Emits natural short-vowel CV syllables across unvocalized Arabic consonant clusters so characters chatter every 2–3 frames at 24 fps.
+3. **Arabic Painted 3D World Signs (`kit/rick-match/arabic_util.py`):**
+   - Never pass raw Arabic strings directly to Pillow `ImageDraw.text()` without shaping!
+   - Always use:
+     ```python
+     import arabic_util as AU
+     draw.text((x, y), AU.shape_arabic("سوق الماشية"), font=AU.arabic_font(96, bold=True), fill=...)
+     ```
+   - `ci/setup_runner.sh` and `ci/install_blender.sh` install `fonts-noto-core` (`/opt/winfonts/arabic_bold.ttf` -> `Noto Sans Arabic Bold`), `arabic-reshaper`, and `python-bidi`.
+4. **Rick-Style Burned-In Arabic Captions (`ci/arabic_captions.py`):**
+   - Burns **1–2 punchy Arabic words** at a time (bold white `#FFFFFF`, thick dark ink outline `#141018`, subtle shadow, centered at `~71.7%` screen height on `1080x1920`, automatically attaching short Arabic particles like `في`, `من`, `على`, `ما`, `لا`, `اللي`, `كان` to the following word).
+   - Uses FFmpeg `libass` (HarfBuzz + FriBidi native RTL cursive shaping), with an automatic Pillow + `arabic_reshaper` + `python-bidi` fallback.
+   - Standalone or inside custom assembly scripts:
+     ```bash
+     # Full reel captions:
+     "$BLENDER_PY" ci/arabic_captions.py --words kit/rick-match/stories/02-slug/words.json \
+       --in-mp4 raw_master.mp4 --out-mp4 master_captioned.mp4 --ass-out captions.ass
+
+     # Single section preview captions (pass section VO start time via --t-offset):
+     "$BLENDER_PY" ci/arabic_captions.py --words kit/rick-match/stories/02-slug/words.json \
+       --t-offset 14.50 --in-mp4 section.mp4 --out-mp4 section_captioned.mp4
+     ```
+   - Also integrated into `ci/run_gates.py --words <words.json> [--t-offset <sec>]` (runs **after** `freezedetect` so caption pops never hide a frozen 3D frame).

@@ -5,7 +5,7 @@
 set -euo pipefail
 VER="${1:-5.3}"
 DIR="${2:-/opt/blender}"
-PKGS="pillow scipy opencv-python-headless matplotlib requests soundfile"
+PKGS="pillow scipy opencv-python-headless matplotlib requests soundfile arabic-reshaper python-bidi"
 
 if [[ ! -x "$DIR/blender" ]]; then
   MAJMIN="$(echo "$VER" | cut -d. -f1-2)"
@@ -34,7 +34,7 @@ if [[ -z "$PY" ]]; then
 fi
 PY_BIN_DIR="$(dirname "$PY")"
 
-if ! "$PY" -c "import PIL, scipy, cv2, numpy, matplotlib, requests, soundfile" 2>/dev/null; then
+if ! "$PY" -c "import PIL, scipy, cv2, numpy, matplotlib, requests, soundfile, arabic_reshaper, bidi" 2>/dev/null; then
   echo "Installing Python packages into Blender Python ($PY) ..."
   "$PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
   "$PY" -m pip install --no-cache-dir --upgrade pip >/dev/null

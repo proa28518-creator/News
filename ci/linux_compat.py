@@ -36,6 +36,8 @@ FONT_MAP = {
     "ROCKEB.TTF": "DejaVu Serif:style=Bold",
     "PLAYBILL.TTF": "DejaVu Serif Condensed:style=Bold",
     "SHOWG.TTF": "DejaVu Sans:style=Bold",
+    "arabic_bold.ttf": "Noto Sans Arabic:style=Bold",
+    "arabic_reg.ttf": "Noto Sans Arabic:style=Regular",
 }
 FALLBACK = "DejaVu Sans:style=Bold"
 

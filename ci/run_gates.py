@@ -77,6 +77,9 @@ def main():
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--lead-in-dir", default="", help="Optional previous approved section frames dir (prepends last 24f)")
     ap.add_argument("--audio", default="", help="Optional audio file (WAV/MP3) to mux")
+    ap.add_argument("--words", default=os.environ.get("CAPTION_WORDS", ""), help="Optional words.json to burn Rick-style Arabic/English captions")
+    ap.add_argument("--srt", default=os.environ.get("CAPTION_SRT", ""), help="Optional .srt file to burn Rick-style Arabic/English captions")
+    ap.add_argument("--t-offset", type=float, default=float(os.environ.get("CAPTION_T_OFFSET", "0")), help="Section start offset in seconds on VO")
     ap.add_argument("--strict-gates", action="store_true", help="Exit non-zero if motion_check or shimmer flags issues")
     ap.add_argument("--strict-freeze", action="store_true", default=True, help="Exit non-zero on freeze frames")
     a = ap.parse_args()
@@ -191,6 +194,25 @@ def main():
         }
         if not freeze_ok and a.strict_freeze:
             report["overall_status"] = "FAIL"
+
+        # Optional burned-in captions (run AFTER freezedetect so caption pops never hide a frozen 3D frame)
+        if (a.words and os.path.isfile(a.words)) or (a.srt and os.path.isfile(a.srt)):
+            if str(repo / "ci") not in sys.path:
+                sys.path.insert(0, str(repo / "ci"))
+            import arabic_captions as AC
+            cap_mp4 = out_dir / f"{a.name}_captioned.mp4"
+            ass_out = out_dir / f"{a.name}_captions.ass"
+            lead_sec = len(lead_paths) / a.fps
+            cap_info = AC.burn_captions(
+                in_mp4=str(mp4_path),
+                out_mp4=str(cap_mp4),
+                words_path=a.words if (a.words and os.path.isfile(a.words)) else "",
+                srt_path=a.srt if (a.srt and os.path.isfile(a.srt)) else "",
+                ass_out=str(ass_out),
+                t_offset=max(0.0, a.t_offset - lead_sec),
+            )
+            report["captioned_video_file"] = cap_mp4.name
+            report["captions_info"] = cap_info
 
     # Gate: Shimmer / Denoiser Boil (SKILL.md Phase 5: shimmer.py globs f_*.png)
     shimmer_script = repo / "kit" / "rick-match" / "world" / "w10_s09" / "shimmer.py"
