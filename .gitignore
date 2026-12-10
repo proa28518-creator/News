@@ -1,0 +1,40 @@
+# Original archive kept locally on disk (never commit duplicate 14MB zip)
+/Cartoon_Shorts_Kit_free.zip
+/Cartoon Shorts Kit (free)/
+
+# Python bytecode & environments
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Downloaded external CC0 assets (cached in GitHub Actions via actions/cache)
+kit/rick-match/assets/
+scripts/ph_*.json
+.claude/skills/rick-style-short/scripts/ph_*.json
+
+# Blender backups, set caches, face caches & render outputs
+*.blend1
+*.blend2
+**/dbg/
+**/clips/
+**/rig/faces/
+_prep_bundle/
+_raw_shards/
+_raw_smoke/
+shard_out_*/
+smoke_out_*/
+merged_frames/
+merged_smoke/
+review_out/
+smoke_review/
+sections/
+final_out/
+dbg_smoke/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.swp

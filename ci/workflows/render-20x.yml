@@ -1,0 +1,351 @@
+name: Render Short Section (20x Parallel Farm)
+
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: "Story folder under kit/rick-match/stories/ (or 'smoke' for ci/smoke_scene.py)"
+        required: true
+        default: "smoke"
+        type: string
+      script:
+        description: "Section Blender script inside story folder (e.g. anim_r5_wallst.py, or ci/smoke_scene.py)"
+        required: true
+        default: "ci/smoke_scene.py"
+        type: string
+      frames:
+        description: "Frame range/spec to render (e.g. 1-40 or 1-228 or 80-107)"
+        required: true
+        default: "1-40"
+        type: string
+      shards:
+        description: "Number of parallel GitHub Actions runners (1..20)"
+        required: true
+        default: "20"
+        type: string
+      pct:
+        description: "Resolution percentage (40 = fast preview 432x768, 100 = full 1080x1920)"
+        required: true
+        default: "40"
+        type: string
+      samples:
+        description: "Cycles samples per pixel (8 = preview, 20 = gate preview, 128-160 = final)"
+        required: true
+        default: "8"
+        type: string
+      mode:
+        description: "Render mode: 'direct' (run section script per shard) or 'baked' (shot_bake -> 20x shot_render)"
+        required: true
+        default: "direct"
+        type: choice
+        options:
+          - direct
+          - baked
+      clip_name:
+        description: "Versioned output name (never overwrite approved cuts, e.g. r6p_slot1_v1)"
+        required: true
+        default: "r1p_smoke_v1"
+        type: string
+      fetch_polyhaven:
+        description: "Poly Haven assets to cache before sharding: 'none', 'kit' (~231MB), or 'tex:id model:id hdri:id'"
+        required: false
+        default: "none"
+        type: string
+      prep_scripts:
+        description: "Optional pre-render Python scripts in story dir (comma/space-separated, e.g. tex_paint.py)"
+        required: false
+        default: ""
+        type: string
+      extra_args:
+        description: "Optional extra CLI args after '--' (e.g. '--nf 40' or '--mblur 1' or '--nocache')"
+        required: false
+        default: ""
+        type: string
+      strict_gates:
+        description: "Fail workflow if motion_check or shimmer flags warnings (freeze frames always fail)"
+        required: false
+        default: false
+        type: boolean
+      blender_version:
+        description: "Blender release version (5.3 recommended)"
+        required: false
+        default: "5.3"
+        type: string
+      runner_label:
+        description: "GitHub Actions runner label (ubuntu-latest for 20x CPU farm, or custom GPU runner label)"
+        required: false
+        default: "ubuntu-latest"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    name: "1. Prepare Scene, Assets & 20-Shard Plan"
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 60
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      total: ${{ steps.plan.outputs.total }}
+      shards: ${{ steps.plan.outputs.shards }}
+      all_frames: ${{ steps.plan.outputs.all }}
+      story_dir: ${{ steps.resolve.outputs.story_dir }}
+      script_path: ${{ steps.resolve.outputs.script_path }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Blender ${{ inputs.blender_version }} + Python deps
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-${{ inputs.blender_version }}-pydeps-v2
+
+      - name: Cache Poly Haven CC0 assets
+        if: inputs.fetch_polyhaven != 'none' && inputs.fetch_polyhaven != ''
+        uses: actions/cache@v4
+        with:
+          path: kit/rick-match/assets
+          key: polyhaven-assets-v1-${{ inputs.fetch_polyhaven }}
+
+      - name: Install Blender & system packages + Linux compatibility patch
+        run: |
+          bash ci/install_blender.sh "${{ inputs.blender_version }}" /opt/blender
+          bash ci/setup_runner.sh
+
+      - name: Plan parallel frame shards (up to 20 runners)
+        id: plan
+        run: |
+          "$BLENDER_PY" ci/plan_shards.py --frames "${{ inputs.frames }}" --shards "${{ inputs.shards }}"
+
+      - name: Resolve story & script paths
+        id: resolve
+        run: |
+          if [[ "${{ inputs.story }}" == "smoke" || "${{ inputs.script }}" == ci/* ]]; then
+            STORY_DIR="kit/rick-match/stories/01-salted-cows"
+            SCRIPT_PATH="${{ inputs.script }}"
+          else
+            STORY_DIR="kit/rick-match/stories/${{ inputs.story }}"
+            SCRIPT_PATH="${STORY_DIR}/${{ inputs.script }}"
+          fi
+          if [[ ! -f "$SCRIPT_PATH" ]]; then
+            echo "::error::Blender script not found: $SCRIPT_PATH"
+            exit 1
+          fi
+          echo "story_dir=$STORY_DIR" >> "$GITHUB_OUTPUT"
+          echo "script_path=$SCRIPT_PATH" >> "$GITHUB_OUTPUT"
+          echo "Resolved story_dir=$STORY_DIR script_path=$SCRIPT_PATH"
+
+      - name: Fetch Poly Haven assets (single-runner warm cache)
+        if: inputs.fetch_polyhaven != 'none' && inputs.fetch_polyhaven != ''
+        run: |
+          if [[ "${{ inputs.fetch_polyhaven }}" == "kit" ]]; then
+            "$BLENDER_PY" -I scripts/polyhaven.py kit --assets kit/rick-match/assets --yes
+          else
+            "$BLENDER_PY" -I scripts/polyhaven.py get ${{ inputs.fetch_polyhaven }} --assets kit/rick-match/assets
+          fi
+
+      - name: Run optional pre-render texture/prop scripts
+        if: inputs.prep_scripts != ''
+        run: |
+          STORY_DIR="${{ steps.resolve.outputs.story_dir }}"
+          ITEMS="$(echo "${{ inputs.prep_scripts }}" | tr ',' ' ')"
+          for s in $ITEMS; do
+            echo "Running prep script: $STORY_DIR/$s"
+            (cd "$STORY_DIR" && "$BLENDER_PY" -I "$s")
+          done
+
+      - name: Pre-warm scene cache, face sheets, or baked shot (Fail-Fast Gate)
+        run: |
+          STORY_DIR="${{ steps.resolve.outputs.story_dir }}"
+          SCRIPT_PATH="${{ steps.resolve.outputs.script_path }}"
+          mkdir -p _prep_bundle
+
+          if [[ "${{ inputs.mode }}" == "baked" ]]; then
+            SCRIPT_BASE="$(basename "$SCRIPT_PATH")"
+            "$BLENDER" -b -y --factory-startup -P "${STORY_DIR}/shot_bake.py" -- \
+              --script "$SCRIPT_BASE" \
+              --shot "$PWD/_prep_bundle/baked_shot" \
+              --frames "1" \
+              --pct "${{ inputs.pct }}" \
+              --samples "${{ inputs.samples }}" \
+              --pass "${{ inputs.extra_args }}"
+          else
+            if grep -q -- "--facesonly" "$SCRIPT_PATH"; then
+              PREP_FLAG="--facesonly"
+            elif grep -q -- "--simonly" "$SCRIPT_PATH"; then
+              PREP_FLAG="--simonly"
+            else
+              PREP_FLAG="--frames 1"
+            fi
+            echo "Pre-warming scene with flag: $PREP_FLAG"
+            "$BLENDER" -b -y --factory-startup -P "$SCRIPT_PATH" -- \
+              --out "$PWD/_prep_bundle/warmup_out" \
+              --samples "${{ inputs.samples }}" \
+              --pct "${{ inputs.pct }}" \
+              $PREP_FLAG ${{ inputs.extra_args }}
+          fi
+
+          # Bundle warm caches (set .blend cache, painted faces, generated story textures) for the 20 shards
+          for sub in "dbg/cache" "rig/faces" "tex"; do
+            if [[ -d "${STORY_DIR}/${sub}" ]]; then
+              mkdir -p "_prep_bundle/story_cache/$(dirname "$sub")"
+              cp -a "${STORY_DIR}/${sub}" "_prep_bundle/story_cache/${sub}"
+            fi
+          done
+
+      - name: Upload warm scene bundle for 20 render shards
+        uses: actions/upload-artifact@v4
+        with:
+          name: scene-prep-${{ github.run_id }}
+          path: _prep_bundle
+          if-no-files-found: ignore
+          compression-level: 1
+          retention-days: 3
+
+  render_shard:
+    name: "2. Render Shard ${{ matrix.shard }} (${{ matrix.frames }})"
+    needs: prepare
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore cached Blender ${{ inputs.blender_version }}
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-${{ inputs.blender_version }}-pydeps-v2
+
+      - name: Restore cached Poly Haven assets
+        if: inputs.fetch_polyhaven != 'none' && inputs.fetch_polyhaven != ''
+        uses: actions/cache@v4
+        with:
+          path: kit/rick-match/assets
+          key: polyhaven-assets-v1-${{ inputs.fetch_polyhaven }}
+
+      - name: Setup runner & restore warm scene bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: scene-prep-${{ github.run_id }}
+          path: _prep_bundle
+
+      - name: Configure Blender & Linux compatibility
+        run: |
+          bash ci/install_blender.sh "${{ inputs.blender_version }}" /opt/blender
+          bash ci/setup_runner.sh
+          STORY_DIR="${{ needs.prepare.outputs.story_dir }}"
+          if [[ -d "_prep_bundle/story_cache" ]]; then
+            cp -a _prep_bundle/story_cache/. "$STORY_DIR/"
+          fi
+
+      - name: Render frames ${{ matrix.frames }} (${{ matrix.count }} frames)
+        run: |
+          STORY_DIR="${{ needs.prepare.outputs.story_dir }}"
+          SCRIPT_PATH="${{ needs.prepare.outputs.script_path }}"
+          SHARD_ID="$(printf '%02d' ${{ matrix.shard }})"
+          OUT_DIR="$PWD/shard_out_${SHARD_ID}"
+          mkdir -p "$OUT_DIR"
+
+          if [[ "${{ inputs.mode }}" == "baked" ]]; then
+            "$BLENDER_PY" kit/rick-match/render/watchdog.py --watch "$OUT_DIR" --stall 1200 --max 18000 --kill-stale -- \
+              "$BLENDER" -b -y --factory-startup -P "${STORY_DIR}/shot_render.py" -- \
+              --shot "$PWD/_prep_bundle/baked_shot" \
+              --out "$OUT_DIR" \
+              --frames "${{ matrix.frames }}" \
+              --pct "${{ inputs.pct }}" \
+              --samples "${{ inputs.samples }}" \
+              --stale-ok ${{ inputs.extra_args }}
+          else
+            "$BLENDER_PY" kit/rick-match/render/watchdog.py --watch "$OUT_DIR" --stall 1200 --max 18000 --kill-stale -- \
+              "$BLENDER" -b -y --factory-startup -P "$SCRIPT_PATH" -- \
+              --out "$OUT_DIR" \
+              --frames "${{ matrix.frames }}" \
+              --pct "${{ inputs.pct }}" \
+              --samples "${{ inputs.samples }}" \
+              ${{ inputs.extra_args }}
+          fi
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload shard ${{ matrix.shard }} rendered PNG frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-frames-${{ matrix.shard }}
+          path: shard_out_*/*.png
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  merge_and_gate:
+    name: "3. Merge 20 Shards, Encode MP4 & Run Quality Gates"
+    needs: [prepare, render_shard]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore cached Blender Python for gate scripts
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-${{ inputs.blender_version }}-pydeps-v2
+
+      - name: Setup runner tools (ffmpeg + Python deps)
+        run: |
+          bash ci/install_blender.sh "${{ inputs.blender_version }}" /opt/blender
+          bash ci/setup_runner.sh
+
+      - name: Download all rendered shard PNG artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shard-frames-*
+          path: _raw_shards
+
+      - name: Merge shards into contiguous frames folder
+        run: |
+          mkdir -p merged_frames review_out
+          find _raw_shards -type f -name 'f*.png' -exec mv -f {} merged_frames/ \;
+          COUNT="$(ls -1 merged_frames/f*.png 2>/dev/null | wc -l)"
+          echo "Merged $COUNT PNG frames into merged_frames/"
+
+      - name: Encode MP4, generate contact sheet & run quality gates
+        id: gates
+        run: |
+          STRICT_FLAG=""
+          if [[ "${{ inputs.strict_gates }}" == "true" ]]; then
+            STRICT_FLAG="--strict-gates"
+          fi
+          "$BLENDER_PY" ci/run_gates.py \
+            --frames-dir merged_frames \
+            --frames "${{ needs.prepare.outputs.all_frames }}" \
+            --out-dir review_out \
+            --name "${{ inputs.clip_name }}" \
+            $STRICT_FLAG
+
+      - name: Upload lightweight Review Bundle (MP4 + Contact Sheet + Muse JSON Report)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.clip_name }}-review
+          path: review_out/*
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload lossless PNG sequence (for partial re-renders & final reel assembly)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.clip_name }}-frames
+          path: merged_frames/f*.png
+          compression-level: 0
+          retention-days: 14

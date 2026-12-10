@@ -1,0 +1,141 @@
+name: CI Smoke Test (Blender 5.3 + Shards + Gates)
+
+on:
+  push:
+    branches: [main, master, "story/**"]
+    paths:
+      - "ci/**"
+      - "kit/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify_kit:
+    name: "1. Syntax, Fonts & 20-Shard Planner Check"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      all_frames: ${{ steps.plan.outputs.all }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Linux compatibility & font symlinks
+        run: bash ci/setup_runner.sh
+
+      - name: Verify AST syntax of every Python script & 20-shard planner
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, subprocess
+
+          bad = []
+          count = 0
+          for root in ("ci", "scripts", "kit"):
+              for p in sorted(pathlib.Path(root).rglob("*.py")):
+                  count += 1
+                  src = p.read_text(encoding="utf-8")
+                  try:
+                      ast.parse(src, filename=str(p))
+                  except SyntaxError as exc:
+                      bad.append((str(p), str(exc)))
+                  if "C:\\cartoon-kit" in src or "C:/cartoon-kit" in src or "C:/Windows/Fonts" in src:
+                      if p.name != "set_root.py":
+                          bad.append((str(p), "unpatched Windows path remained"))
+          print(f"Verified {count} Python files, errors={len(bad)}")
+          assert not bad, f"Verification errors: {bad}"
+          PY
+          # Verify 20-shard split math
+          python3 ci/plan_shards.py --frames 1-228 --shards 20
+
+      - name: Emit 4-shard smoke matrix (12 frames)
+        id: plan
+        run: python3 ci/plan_shards.py --frames 1-12 --shards 4
+
+  smoke_shard:
+    name: "2. Blender 5.3 Smoke Shard ${{ matrix.shard }} (${{ matrix.frames }})"
+    needs: verify_kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJson(needs.verify_kit.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 5.3 + Python deps
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-5.3-pydeps-v2
+
+      - name: Install Blender 5.3 & setup Linux compatibility
+        run: |
+          bash ci/install_blender.sh 5.3 /opt/blender
+          bash ci/setup_runner.sh
+
+      - name: Render smoke frames ${{ matrix.frames }}
+        run: |
+          SHARD_ID="$(printf '%02d' ${{ matrix.shard }})"
+          "$BLENDER" -b -y --factory-startup -P ci/smoke_scene.py -- \
+            --out "$PWD/smoke_out_${SHARD_ID}" \
+            --nf 12 \
+            --frames "${{ matrix.frames }}" \
+            --pct 25 \
+            --samples 4
+
+      - name: Upload smoke shard ${{ matrix.shard }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-shard-${{ matrix.shard }}
+          path: smoke_out_*/*.png
+          compression-level: 0
+          retention-days: 5
+
+  smoke_gate:
+    name: "3. Merge Smoke Frames & Run Quality Gates"
+    needs: [verify_kit, smoke_shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore cached Blender Python
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-5.3-pydeps-v2
+
+      - name: Setup ffmpeg & Python deps
+        run: |
+          bash ci/install_blender.sh 5.3 /opt/blender
+          bash ci/setup_runner.sh
+
+      - name: Download & merge smoke shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: smoke-shard-*
+          path: _raw_smoke
+
+      - name: Run quality gates & build preview MP4 + contact sheet
+        run: |
+          mkdir -p merged_smoke smoke_review
+          find _raw_smoke -type f -name 'f*.png' -exec mv -f {} merged_smoke/ \;
+          "$BLENDER_PY" ci/run_gates.py \
+            --frames-dir merged_smoke \
+            --frames "${{ needs.verify_kit.outputs.all_frames }}" \
+            --out-dir smoke_review \
+            --name smoke_preview
+
+      - name: Upload Smoke Review Bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-review
+          path: smoke_review/*
+          retention-days: 14

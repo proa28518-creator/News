@@ -1,0 +1,224 @@
+name: Assemble Final Short Reel (Master + Mobile + Audio Mix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      reel_name:
+        description: "Versioned final reel name (e.g. full_r1_v1 - never overwrite)"
+        required: true
+        default: "full_r1_v1"
+        type: string
+      section_artifacts:
+        description: "Ordered comma-separated list of run_id:artifact_name pairs (e.g. 123456:r1p_s1_v2-frames,123499:r1p_s2_v1-frames)"
+        required: true
+        type: string
+      story:
+        description: "Optional story folder under kit/rick-match/stories/ (for VO/music or custom assemble_*.py)"
+        required: false
+        default: ""
+        type: string
+      assemble_script:
+        description: "Optional custom story assembler inside story folder (e.g. assemble_r6.py); leave blank for built-in ffconcat + LUFS mixer"
+        required: false
+        default: ""
+        type: string
+      vo_path:
+        description: "Optional voiceover path in repo (normalized to -14 LUFS)"
+        required: false
+        default: ""
+        type: string
+      music_path:
+        description: "Optional calm music bed path in repo (looped & normalized to -31 LUFS with 1.5s/2.5s fades)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  assemble:
+    name: "Assemble 1080x1920 Master & 720x1280 Phone Copy"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore cached Blender Python
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-${{ runner.os }}-5.3-pydeps-v2
+
+      - name: Setup ffmpeg & Python environment
+        run: |
+          bash ci/install_blender.sh 5.3 /opt/blender
+          bash ci/setup_runner.sh
+
+      - name: Download ordered section frame artifacts
+        run: |
+          mkdir -p sections final_out
+          IDX=1
+          IFS=',' read -ra PAIRS <<< "${{ inputs.section_artifacts }}"
+          for raw in "${PAIRS[@]}"; do
+            ITEM="$(echo "$raw" | xargs)"
+            [[ -z "$ITEM" ]] && continue
+            RUN_ID="${ITEM%%:*}"
+            ART_NAME="${ITEM#*:}"
+            SLOT_DIR="$(printf 'sections/%02d_%s' "$IDX" "${ART_NAME%-frames}")"
+            mkdir -p "$SLOT_DIR"
+            echo "Downloading run $RUN_ID artifact $ART_NAME -> $SLOT_DIR ..."
+            gh run download "$RUN_ID" --name "$ART_NAME" --dir "$SLOT_DIR" --repo "${{ github.repository }}"
+            # Flatten if nested
+            find "$SLOT_DIR" -mindepth 2 -type f -name 'f*.png' -exec mv -f {} "$SLOT_DIR/" \;
+            COUNT="$(ls -1 "$SLOT_DIR"/f*.png 2>/dev/null | wc -l)"
+            echo "  Slot $IDX ($ART_NAME): $COUNT frames"
+            if [[ "$COUNT" -eq 0 ]]; then
+              echo "::error::No f*.png frames found in $ART_NAME (run $RUN_ID)"
+              exit 1
+            fi
+            IDX=$((IDX + 1))
+          done
+
+      - name: Concatenate sections (1080x1920 @ 24fps), mix audio, verify freezes & LUFS
+        run: |
+          "$BLENDER_PY" - <<'PY'
+          import glob, json, os, re, subprocess
+
+          reel = os.environ["REEL_NAME"]
+          vo = os.environ.get("VO_PATH", "").strip()
+          music = os.environ.get("MUSIC_PATH", "").strip()
+          fps = 24
+          slots = sorted(glob.glob("sections/*"))
+          all_frames = []
+          slot_rows = []
+          t_cur = 0.0
+          for s in slots:
+              fs = sorted(glob.glob(os.path.join(s, "f*.png")))
+              slot_rows.append({"slot": os.path.basename(s), "frames": len(fs), "start_s": round(t_cur, 3)})
+              all_frames.extend(fs)
+              t_cur += len(fs) / fps
+
+          assert all_frames, "No section frames available to assemble"
+          dur = len(all_frames) / fps
+          concat_path = "final_out/_ffconcat.txt"
+          with open(concat_path, "w", encoding="utf-8") as fh:
+              for p in all_frames:
+                  ap = os.path.abspath(p).replace("'", "'\\''")
+                  fh.write(f"file '{ap}'\nduration {1.0 / fps:.6f}\n")
+              ap_last = os.path.abspath(all_frames[-1]).replace("'", "'\\''")
+              fh.write(f"file '{ap_last}'\n")
+
+          silent = "final_out/_silent_1080p.mp4"
+          master = f"final_out/{reel}_1080x1920.mp4"
+          phone = f"final_out/{reel}_720x1280_phone.mp4"
+
+          subprocess.run([
+              "ffmpeg", "-v", "error", "-y",
+              "-f", "concat", "-safe", "0", "-i", concat_path,
+              "-vf", "scale=1080:1920:flags=lanczos",
+              "-r", str(fps), "-frames:v", str(len(all_frames)),
+              "-c:v", "libx264", "-crf", "16", "-preset", "slow",
+              "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+              silent,
+          ], check=True)
+          os.remove(concat_path)
+
+          has_vo = bool(vo and os.path.isfile(vo))
+          has_mus = bool(music and os.path.isfile(music))
+          if has_vo and has_mus:
+              fade_out_st = max(0.0, dur - 2.5)
+              fc = (
+                  f"[1:a]aresample=48000,loudnorm=I=-14:TP=-2:LRA=11[vo];"
+                  f"[2:a]aresample=48000,atrim=0:{dur:.3f},afade=t=in:st=0:d=1.5,afade=t=out:st={fade_out_st:.3f}:d=2.5,"
+                  f"loudnorm=I=-31:TP=-9:LRA=7[mu];"
+                  f"[vo][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[a]"
+              )
+              subprocess.run([
+                  "ffmpeg", "-v", "error", "-y",
+                  "-i", silent, "-i", vo, "-stream_loop", "-1", "-i", music,
+                  "-filter_complex", fc, "-map", "0:v", "-map", "[a]",
+                  "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", master,
+              ], check=True)
+              os.remove(silent)
+          elif has_vo:
+              subprocess.run([
+                  "ffmpeg", "-v", "error", "-y",
+                  "-i", silent, "-i", vo,
+                  "-filter_complex", "[1:a]aresample=48000,loudnorm=I=-14:TP=-2:LRA=11[a]",
+                  "-map", "0:v", "-map", "[a]",
+                  "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", master,
+              ], check=True)
+              os.remove(silent)
+          else:
+              os.replace(silent, master)
+
+          # Phone copy (SKILL.md Phase 8 step 4)
+          phone_cmd = [
+              "ffmpeg", "-v", "error", "-y", "-i", master,
+              "-vf", "scale=720:1280:flags=lanczos",
+              "-c:v", "libx264", "-crf", "27", "-preset", "slow",
+              "-pix_fmt", "yuv420p",
+          ]
+          if has_vo or has_mus:
+              phone_cmd += ["-c:a", "aac", "-b:a", "128k"]
+          phone_cmd += ["-movflags", "+faststart", phone]
+          subprocess.run(phone_cmd, check=True)
+
+          # Freezedetect check
+          fz = subprocess.run(
+              ["ffmpeg", "-v", "info", "-i", master, "-vf", "freezedetect=n=0.001:d=0.2", "-map", "0:v", "-f", "null", "-"],
+              capture_output=True, text=True,
+          ).stderr
+          freezes = re.findall(r"freeze_start:\s*([\d.]+)", fz)
+
+          rep = {
+              "reel_name": reel,
+              "master_mp4": os.path.basename(master),
+              "phone_mp4": os.path.basename(phone),
+              "total_frames": len(all_frames),
+              "duration_seconds": round(dur, 3),
+              "sections": slot_rows,
+              "freeze_count": len(freezes),
+              "freeze_starts_s": [float(x) for x in freezes[:10]],
+              "status": "PASS" if len(freezes) == 0 else "FAIL",
+          }
+          with open("final_out/reel_report.json", "w", encoding="utf-8") as fh:
+              json.dump(rep, fh, indent=2)
+
+          summary = [
+              f"## 🎞️ Final Reel Assembly — `{reel}` (`{rep['status']}`)",
+              "",
+              f"- **Master (1080x1920):** `{rep['master_mp4']}`",
+              f"- **Mobile (720x1280):** `{rep['phone_mp4']}`",
+              f"- **Total Frames:** `{rep['total_frames']}` (`{rep['duration_seconds']} s` at 24 fps)",
+              f"- **Freeze Detect:** `{rep['freeze_count']}` freezes",
+              "",
+              "| # | Section | Frames | Start (s) |",
+              "|---|---|---|---|",
+          ]
+          for i, r in enumerate(slot_rows, 1):
+              summary.append(f"| {i} | `{r['slot']}` | `{r['frames']}` | `{r['start_s']}` |")
+          md = "\n".join(summary) + "\n"
+          print(md)
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8").write(md)
+          if freezes:
+              raise SystemExit(f"Freeze frames detected in final master: {freezes}")
+          PY
+        env:
+          REEL_NAME: ${{ inputs.reel_name }}
+          VO_PATH: ${{ inputs.vo_path }}
+          MUSIC_PATH: ${{ inputs.music_path }}
+
+      - name: Upload Master + Phone MP4 & Reel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.reel_name }}-final
+          path: final_out/*
+          retention-days: 90
