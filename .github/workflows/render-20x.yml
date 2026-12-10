@@ -175,7 +175,7 @@ jobs:
 
           if [[ "${{ inputs.mode }}" == "baked" ]]; then
             SCRIPT_BASE="$(basename "$SCRIPT_PATH")"
-            "$BLENDER" -b -y --factory-startup -P "${STORY_DIR}/shot_bake.py" -- \
+            "$BLENDER" -b -y --factory-startup --python-exit-code 1 -P "${STORY_DIR}/shot_bake.py" -- \
               --script "$SCRIPT_BASE" \
               --shot "$PWD/_prep_bundle/baked_shot" \
               --frames "1" \
@@ -191,13 +191,21 @@ jobs:
               PREP_FLAG="--frames 1"
             fi
             echo "Pre-warming scene with flag: $PREP_FLAG"
-            "$BLENDER" -b -y --factory-startup -P "$SCRIPT_PATH" -- \
+            "$BLENDER" -b -y --factory-startup --python-exit-code 1 -P "$SCRIPT_PATH" -- \
               --out "$PWD/_prep_bundle/warmup_out" \
               --samples "${{ inputs.samples }}" \
               --pct "${{ inputs.pct }}" \
               $PREP_FLAG ${{ inputs.extra_args }}
           fi
 
+          # Always upload a non-hidden marker even if a valid scene has no caches.
+          printf 'scene preparation succeeded\n' > _prep_bundle/PREP_SUCCESS.txt
+          # Shared toonrig stores its generated atlas in its own rig directory.
+          SHARED_FACES="kit/rick-match/stories/01-salted-cows/rig/faces"
+          if [[ -d "$SHARED_FACES" ]]; then
+            mkdir -p _prep_bundle/shared_rig
+            cp -a "$SHARED_FACES" _prep_bundle/shared_rig/faces
+          fi
           # Bundle warm caches (set .blend cache, painted faces, generated story textures) for the 20 shards
           for sub in "dbg/cache" "rig/faces" "tex"; do
             if [[ -d "${STORY_DIR}/${sub}" ]]; then
@@ -211,7 +219,7 @@ jobs:
         with:
           name: scene-prep-${{ github.run_id }}
           path: _prep_bundle
-          if-no-files-found: ignore
+          if-no-files-found: error
           compression-level: 1
           retention-days: 3
 
@@ -252,6 +260,10 @@ jobs:
           bash ci/install_blender.sh "${{ inputs.blender_version }}" /opt/blender
           bash ci/setup_runner.sh
           STORY_DIR="${{ needs.prepare.outputs.story_dir }}"
+          test -f _prep_bundle/PREP_SUCCESS.txt
+          if [[ -d "_prep_bundle/shared_rig/faces" ]]; then
+            cp -a _prep_bundle/shared_rig/faces kit/rick-match/stories/01-salted-cows/rig/
+          fi
           if [[ -d "_prep_bundle/story_cache" ]]; then
             cp -a _prep_bundle/story_cache/. "$STORY_DIR/"
           fi
@@ -266,7 +278,7 @@ jobs:
 
           if [[ "${{ inputs.mode }}" == "baked" ]]; then
             "$BLENDER_PY" kit/rick-match/render/watchdog.py --watch "$OUT_DIR" --stall 1200 --max 18000 --kill-stale -- \
-              "$BLENDER" -b -y --factory-startup -P "${STORY_DIR}/shot_render.py" -- \
+              "$BLENDER" -b -y --factory-startup --python-exit-code 1 -P "${STORY_DIR}/shot_render.py" -- \
               --shot "$PWD/_prep_bundle/baked_shot" \
               --out "$OUT_DIR" \
               --frames "${{ matrix.frames }}" \
@@ -275,7 +287,7 @@ jobs:
               --stale-ok ${{ inputs.extra_args }}
           else
             "$BLENDER_PY" kit/rick-match/render/watchdog.py --watch "$OUT_DIR" --stall 1200 --max 18000 --kill-stale -- \
-              "$BLENDER" -b -y --factory-startup -P "$SCRIPT_PATH" -- \
+              "$BLENDER" -b -y --factory-startup --python-exit-code 1 -P "$SCRIPT_PATH" -- \
               --out "$OUT_DIR" \
               --frames "${{ matrix.frames }}" \
               --pct "${{ inputs.pct }}" \
