@@ -199,7 +199,7 @@ for side in (-1,1):
         hill=bpy.context.object; hill.name="soft rolling distant hill"; hill.scale=(25+(i%3)*4, 38, h); bpy.ops.object.shade_smooth(); assign(hill,hillmat)
 
 # Story car: rounded teal compact with broad wheel arches, matte glass and warm details.
-carroot=bpy.data.objects.new("animated compact car","EMPTY"); sc.collection.objects.link(carroot)
+carroot=bpy.data.objects.new("animated compact car", None); sc.collection.objects.link(carroot)
 bodymat=mat("turquoise enamel",(0.035,0.52,0.60),0.30,0.12)
 trim=mat("ink-dark rubber",(0.035,0.045,0.075),0.5)
 glass=mat("smoky blue translucent windshield",(0.11,0.26,0.34),0.18,0.04)
